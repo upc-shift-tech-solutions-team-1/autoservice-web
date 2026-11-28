@@ -767,7 +767,15 @@
       "problemDescription": "Descripción del Problema (Reporte del cliente)",
       "problemPlaceholder": "Ej: Ruido al frenar, requiere revisión general...",
       "createButton": "Crear Orden",
-      "customerNotFound": "Cliente no encontrado"
+      "customerNotFound": "Cliente no encontrado",
+      "requiredHint": "Los campos marcados con * son obligatorios.",
+      "validation": {
+        "vehicle": "Selecciona un vehículo.",
+        "customer": "Selecciona un vehículo que tenga un cliente asociado.",
+        "mechanic": "Selecciona un mecánico responsable.",
+        "estimatedDate": "Selecciona una fecha estimada de entrega válida.",
+        "description": "Describe el problema reportado por el cliente."
+      }
     },
     "description": "Haga un seguimiento del progreso del servicio, detecte retrasos y acceda a información detallada de las órdenes.",
     "detail": {
