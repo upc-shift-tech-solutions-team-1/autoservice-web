@@ -4,7 +4,7 @@
  * @description Work order creation page.
  */
 
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 
@@ -40,6 +40,14 @@ const form = ref({
 
 const autoCustomerName = ref('');
 const saveError = ref('');
+const submitted = ref(false);
+const fieldErrors = computed(() => ({
+  vehicle: !form.value.vehicleId,
+  customer: Boolean(form.value.vehicleId) && !form.value.customerId,
+  mechanic: !form.value.mechanicId,
+  estimatedDate: !(form.value.estimatedDate instanceof Date) || Number.isNaN(form.value.estimatedDate.getTime()),
+  description: !form.value.description.trim()
+}));
 
 /**
  * Loads initial data.
@@ -88,12 +96,8 @@ const handleVehicleChange = () => {
  */
 const saveOrder = async () => {
   saveError.value = '';
-  if (
-      !form.value.customerId ||
-      !form.value.vehicleId ||
-      !form.value.mechanicId
-  ) {
-    saveError.value = 'Selecciona un vehículo con cliente y un mecánico antes de guardar.';
+  submitted.value = true;
+  if (Object.values(fieldErrors.value).some(Boolean)) {
     return;
   }
 
@@ -125,28 +129,27 @@ const cancel = () => {
         {{ t('workOrders.create.title') }}
       </h1>
 
-      <p>
-        {{
-          t(
-              'workOrders.create.description'
-          )
-        }}
-      </p>
+      <p>{{ t('workOrders.create.requiredHint') }}</p>
     </div>
 
     <Card class="form-card">
       <template #content>
         <div class="form-grid">
           <div class="field">
-            <label>
+            <label for="order-vehicle">
               {{
                 t(
                     'workOrders.create.vehicle'
                 )
               }}
+              <span aria-hidden="true"> *</span>
             </label>
 
             <Select
+                inputId="order-vehicle"
+                :invalid="submitted && (fieldErrors.vehicle || fieldErrors.customer)"
+                :aria-describedby="submitted && (fieldErrors.vehicle || fieldErrors.customer) ? 'order-vehicle-error' : undefined"
+                aria-required="true"
                 v-model="form.vehicleId"
                 :options="vehicleStore.vehicles"
                 optionLabel="plate"
@@ -160,10 +163,11 @@ const cancel = () => {
                 class="w-full"
                 @change="handleVehicleChange"
             />
+            <small v-if="submitted && (fieldErrors.vehicle || fieldErrors.customer)" id="order-vehicle-error" class="field-error" role="alert">{{ t(fieldErrors.vehicle ? 'workOrders.create.validation.vehicle' : 'workOrders.create.validation.customer') }}</small>
           </div>
 
           <div class="field">
-            <label>
+            <label for="order-customer">
               {{
                 t(
                     'workOrders.create.customer'
@@ -172,6 +176,7 @@ const cancel = () => {
             </label>
 
             <InputText
+                id="order-customer"
                 v-model="autoCustomerName"
                 disabled
                 class="w-full locked-input"
@@ -184,15 +189,20 @@ const cancel = () => {
           </div>
 
           <div class="field">
-            <label>
+            <label for="order-mechanic">
               {{
                 t(
                     'workOrders.create.mechanic'
                 )
               }}
+              <span aria-hidden="true"> *</span>
             </label>
 
             <Select
+                inputId="order-mechanic"
+                :invalid="submitted && fieldErrors.mechanic"
+                :aria-describedby="submitted && fieldErrors.mechanic ? 'order-mechanic-error' : undefined"
+                aria-required="true"
                 v-model="form.mechanicId"
                 :options="mechanicStore.mechanics"
                 optionLabel="fullName"
@@ -204,18 +214,24 @@ const cancel = () => {
               "
                 class="w-full"
             />
+            <small v-if="submitted && fieldErrors.mechanic" id="order-mechanic-error" class="field-error" role="alert">{{ t('workOrders.create.validation.mechanic') }}</small>
           </div>
 
           <div class="field">
-            <label>
+            <label for="order-date">
               {{
                 t(
                     'workOrders.create.estimatedDate'
                 )
               }}
+              <span aria-hidden="true"> *</span>
             </label>
 
             <DatePicker
+                inputId="order-date"
+                :invalid="submitted && fieldErrors.estimatedDate"
+                :aria-describedby="submitted && fieldErrors.estimatedDate ? 'order-date-error' : undefined"
+                aria-required="true"
                 v-model="form.estimatedDate"
                 dateFormat="dd/mm/yy"
                 showIcon
@@ -226,20 +242,26 @@ const cancel = () => {
                 )
               "
             />
+            <small v-if="submitted && fieldErrors.estimatedDate" id="order-date-error" class="field-error" role="alert">{{ t('workOrders.create.validation.estimatedDate') }}</small>
           </div>
 
           <div
               class="field full-width mt-3"
           >
-            <label>
+            <label for="order-description">
               {{
                 t(
                     'workOrders.create.problemDescription'
                 )
               }}
+              <span aria-hidden="true"> *</span>
             </label>
 
             <Textarea
+                id="order-description"
+                :invalid="submitted && fieldErrors.description"
+                :aria-describedby="submitted && fieldErrors.description ? 'order-description-error' : undefined"
+                aria-required="true"
                 v-model="form.description"
                 rows="4"
                 class="w-full"
@@ -249,6 +271,7 @@ const cancel = () => {
                 )
               "
             />
+            <small v-if="submitted && fieldErrors.description" id="order-description-error" class="field-error" role="alert">{{ t('workOrders.create.validation.description') }}</small>
           </div>
         </div>
 
@@ -322,6 +345,10 @@ const cancel = () => {
   font-size: 0.9rem;
   font-weight: 600;
   color: #334155;
+}
+
+.field-error {
+  color: #b91c1c;
 }
 
 .full-width {
