@@ -767,7 +767,15 @@
       "problemDescription": "Problem Description (Customer report)",
       "problemPlaceholder": "e.g., Noise when braking, needs general checkup...",
       "createButton": "Create Order",
-      "customerNotFound": "Customer not found"
+      "customerNotFound": "Customer not found",
+      "requiredHint": "Fields marked with * are required.",
+      "validation": {
+        "vehicle": "Select a vehicle.",
+        "customer": "Select a vehicle with an associated customer.",
+        "mechanic": "Select a responsible mechanic.",
+        "estimatedDate": "Select a valid estimated delivery date.",
+        "description": "Describe the problem reported by the customer."
+      }
     },
     "description": "Track service progress, detect delays, and access detailed information about work orders.",
     "detail": {
