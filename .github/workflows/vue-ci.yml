@@ -181,27 +181,47 @@ jobs:
 
       - name: Verify API configuration
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            env_file=.vercel/.env.preview.local
-          else
-            env_file=.vercel/.env.production.local
-          fi
-          test -f "$env_file"
-          node --env-file="$env_file" -e "if (!process.env.VITE_API_URL?.trim()) { console.error('VITE_API_URL is missing from Vercel configuration'); process.exit(1); }"
+          node -e "try { const url = new URL(process.env.VITE_API_URL); if (url.protocol !== 'https:' || url.username || url.password) throw new Error(); } catch { console.error('VITE_API_URL must be a valid HTTPS URL without credentials'); process.exit(1); }"
 
       - name: Build Vercel deployment artifact
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             vercel build --token="$VERCEL_TOKEN"
           else
             vercel build --prod --token="$VERCEL_TOKEN"
           fi
+
+      - name: Verify built API configuration
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const root = '.vercel/output/static';
+          const expected = process.env.VITE_API_URL;
+          function containsUrl(dir) {
+            return fs.readdirSync(dir, { withFileTypes: true }).some(entry => {
+              const filename = path.join(dir, entry.name);
+              return entry.isDirectory() ? containsUrl(filename) :
+                entry.isFile() && filename.endsWith('.js') && fs.readFileSync(filename, 'utf8').includes(expected);
+            });
+          }
+          if (!expected || !containsUrl(root)) {
+            console.error('The built frontend does not contain the expected API URL');
+            process.exit(1);
+          }
+          NODE
 
       - name: Upload Vercel deployment artifact
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
