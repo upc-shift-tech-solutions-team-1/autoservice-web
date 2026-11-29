@@ -168,31 +168,46 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: npm install --global vercel@63.1.2
 
-      - name: Retrieve production project settings
+      - name: Retrieve Vercel project settings
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
+          else
+            vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          fi
 
-      - name: Verify production API configuration
+      - name: Verify API configuration
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         shell: bash
         run: |
           set -euo pipefail
-          test -f .vercel/.env.production.local
-          node --env-file=.vercel/.env.production.local -e "if (!process.env.VITE_API_URL?.trim()) { console.error('VITE_API_URL is missing from production configuration'); process.exit(1); }"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            env_file=.vercel/.env.preview.local
+          else
+            env_file=.vercel/.env.production.local
+          fi
+          test -f "$env_file"
+          node --env-file="$env_file" -e "if (!process.env.VITE_API_URL?.trim()) { console.error('VITE_API_URL is missing from Vercel configuration'); process.exit(1); }"
 
-      - name: Build production deployment artifact
+      - name: Build Vercel deployment artifact
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: vercel build --prod --token="$VERCEL_TOKEN"
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            vercel build --token="$VERCEL_TOKEN"
+          else
+            vercel build --prod --token="$VERCEL_TOKEN"
+          fi
 
-      - name: Upload production deployment artifact
+      - name: Upload Vercel deployment artifact
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         uses: actions/upload-artifact@v6
         with:
-          name: web-vercel-production
+          name: web-vercel-deployment
           path: .vercel/output/
           include-hidden-files: true
           if-no-files-found: error
@@ -201,7 +216,7 @@ jobs:
   deployment:
     name: Deploy to Vercel
     needs: delivery
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -216,13 +231,18 @@ jobs:
       - name: Install Vercel CLI
         run: npm install --global vercel@63.1.2
 
-      - name: Download production deployment artifact
+      - name: Download Vercel deployment artifact
         uses: actions/download-artifact@v7
         with:
-          name: web-vercel-production
+          name: web-vercel-deployment
           path: .vercel/output/
 
-      - name: Deploy artifact to Vercel production
+      - name: Deploy artifact to Vercel
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            vercel deploy --prebuilt --token="$VERCEL_TOKEN"
+          else
+            vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+          fi
