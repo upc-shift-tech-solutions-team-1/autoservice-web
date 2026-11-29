@@ -158,6 +158,14 @@ const effectiveEstimatedDate = computed(() => {
 });
 
 const delayReason = computed(() => {
+  const historyList = Array.isArray(order.value?.estimatedDateHistory)
+    ? order.value.estimatedDateHistory
+    : [];
+  const latestHistoryWithReason = [...historyList].reverse().find(item => item?.reason);
+  if (latestHistoryWithReason?.reason) {
+    return latestHistoryWithReason.reason.trim();
+  }
+
   const reason = (
       order.value?.delayReason ||
       order.value?.delay_reason ||
@@ -168,6 +176,14 @@ const delayReason = computed(() => {
       ''
   );
   return typeof reason === 'string' ? reason.trim() : String(reason || '').trim();
+});
+
+const estimatedDateHistory = computed(() => {
+  return Array.isArray(order.value?.estimatedDateHistory) ? order.value.estimatedDateHistory : [];
+});
+
+const primaryMechanic = computed(() => {
+  return order.value?.primaryMechanic || rawOrderData.value?.primaryMechanic || null;
 });
 
 const hasDelay = computed(() => Boolean(delayReason.value));
@@ -329,7 +345,16 @@ const safeEvidenceUrl = evidence => {
               </div>
               <div class="delay-alert-body mt-2">
                 <span class="font-semibold">{{ t('tracking.delayReasonTitle') }}:</span>
-                <span class="delay-text ml-1">{{ delayReason }}</span>
+                <span class="delay-text ml-1" data-testid="tracking-delay-reason">{{ delayReason }}</span>
+              </div>
+            </div>
+
+            <div v-if="primaryMechanic" class="primary-mechanic-box mt-3" data-testid="tracking-primary-mechanic">
+              <i class="pi pi-user mr-2 text-xl"></i>
+              <div>
+                <span class="text-sm block text-white-alpha-70">{{ t('tracking.primaryMechanic.title') }}:</span>
+                <strong class="block" data-testid="tracking-primary-mechanic-name">{{ primaryMechanic.fullName }}</strong>
+                <span v-if="primaryMechanic.specialty" class="text-sm block text-white-alpha-70" data-testid="tracking-primary-mechanic-specialty">{{ primaryMechanic.specialty }}</span>
               </div>
             </div>
 
@@ -340,6 +365,29 @@ const safeEvidenceUrl = evidence => {
               </div>
               <ProgressBar :value="getProgressValue" :showValue="false" class="custom-progress" />
             </div>
+          </template>
+        </Card>
+
+        <Card v-if="estimatedDateHistory.length" class="history-card mb-4" data-testid="tracking-estimated-date-history">
+          <template #title>{{ t('tracking.estimatedDateHistory.title') }}</template>
+          <template #content>
+            <ol class="history-timeline" data-testid="tracking-estimated-date-history-list">
+              <li
+                  v-for="(item, index) in estimatedDateHistory"
+                  :key="`estimated-date-${index}`"
+                  class="history-item history-item--completed"
+                  data-testid="tracking-estimated-date-history-item"
+              >
+                <span class="history-marker" aria-hidden="true">
+                  <i class="pi pi-calendar-clock" />
+                </span>
+                <div>
+                  <strong>{{ item.estimatedDate }}</strong>
+                  <span v-if="item.reason" class="history-state">{{ item.reason }}</span>
+                  <time v-if="item.changedAtUtc" class="history-date">{{ formatHistoryDate(item.changedAtUtc) }}</time>
+                </div>
+              </li>
+            </ol>
           </template>
         </Card>
 
@@ -430,7 +478,7 @@ const safeEvidenceUrl = evidence => {
               </div>
               <div class="cost-line cost-line--total">
                 <span>{{ t('tracking.costs.total') }}</span>
-                <strong>{{ formatCurrency(order.costs.total) }}</strong>
+                <strong data-testid="tracking-cost-total">{{ formatCurrency(order.costs.total) }}</strong>
               </div>
             </div>
           </template>
@@ -463,6 +511,7 @@ const safeEvidenceUrl = evidence => {
 .estimated-date-wrapper { background: rgba(255, 255, 255, 0.12); padding: 0.85rem 1.1rem; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.18); }
 .estimated-date { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; color: #ffffff; }
 .date-value { color: #fef08a; }
+.primary-mechanic-box { display: flex; align-items: center; background: rgba(255, 255, 255, 0.1); padding: 0.85rem 1.1rem; border-radius: 14px; }
 .delay-alert { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; border-left: 5px solid #d97706; border-radius: 12px; padding: 0.95rem 1.15rem; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }
 .delay-alert-header { display: flex; align-items: center; }
 .delay-title { color: #92400e; font-size: 1rem; }
