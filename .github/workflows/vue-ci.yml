@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build-and-test:
-    name: Build and Run E2E Tests
+    name: Continuous Integration
     runs-on: ubuntu-latest
 
     steps:
@@ -129,3 +129,100 @@ jobs:
           npx --no-install wait-on --timeout 30000 http://127.0.0.1:5173
 
           npm run test:e2e
+
+  delivery:
+    name: Continuous Delivery
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build verification artifact
+        if: github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+        run: npm run build
+
+      - name: Upload verification artifact
+        if: github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-verification-build
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Install Vercel CLI
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        run: npm install --global vercel@63.1.2
+
+      - name: Retrieve production project settings
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+
+      - name: Verify production API configuration
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f .vercel/.env.production.local
+          node --env-file=.vercel/.env.production.local -e "if (!process.env.VITE_API_URL?.trim()) { console.error('VITE_API_URL is missing from production configuration'); process.exit(1); }"
+
+      - name: Build production deployment artifact
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel build --prod --token="$VERCEL_TOKEN"
+
+      - name: Upload production deployment artifact
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-vercel-production
+          path: .vercel/output/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  deployment:
+    name: Continuous Deployment
+    needs: delivery
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@63.1.2
+
+      - name: Download production deployment artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: web-vercel-production
+          path: .vercel/output/
+
+      - name: Deploy artifact to Vercel production
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
