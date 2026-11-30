@@ -7,21 +7,30 @@ on:
   pull_request:
     branches: [main, master, develop]
   workflow_dispatch:
+    inputs:
+      target:
+        description: Manual run target
+        required: true
+        type: choice
+        default: preview
+        options:
+          - preview
+          - production-build-only
 
 permissions:
   contents: read
 
 jobs:
   build-and-test:
-    name: Build and Run E2E Tests
+    name: Continuous Integration
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -129,3 +138,142 @@ jobs:
           npx --no-install wait-on --timeout 30000 http://127.0.0.1:5173
 
           npm run test:e2e
+
+  delivery:
+    name: Publish
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build verification artifact
+        if: github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+        run: npm run build
+
+      - name: Upload verification artifact
+        if: github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+        uses: actions/upload-artifact@v6
+        with:
+          name: web-verification-build
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Install Vercel CLI
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        run: npm install --global vercel@63.1.2
+
+      - name: Retrieve Vercel project settings
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          MANUAL_TARGET: ${{ inputs.target }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$MANUAL_TARGET" = "preview" ]; then
+            vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
+          else
+            vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          fi
+
+      - name: Verify API configuration
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "try { const url = new URL(process.env.VITE_API_URL); if (url.protocol !== 'https:' || url.username || url.password) throw new Error(); } catch { console.error('VITE_API_URL must be a valid HTTPS URL without credentials'); process.exit(1); }"
+
+      - name: Build Vercel deployment artifact
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          MANUAL_TARGET: ${{ inputs.target }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$MANUAL_TARGET" = "preview" ]; then
+            vercel build --token="$VERCEL_TOKEN"
+          else
+            vercel build --prod --token="$VERCEL_TOKEN"
+          fi
+
+      - name: Verify built API configuration
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const root = '.vercel/output/static';
+          const expected = process.env.VITE_API_URL;
+          function containsUrl(dir) {
+            return fs.readdirSync(dir, { withFileTypes: true }).some(entry => {
+              const filename = path.join(dir, entry.name);
+              return entry.isDirectory() ? containsUrl(filename) :
+                entry.isFile() && filename.endsWith('.js') && fs.readFileSync(filename, 'utf8').includes(expected);
+            });
+          }
+          if (!expected || !containsUrl(root)) {
+            console.error('The built frontend does not contain the expected API URL');
+            process.exit(1);
+          }
+          NODE
+
+      - name: Upload Vercel deployment artifact
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        uses: actions/upload-artifact@v6
+        with:
+          name: web-vercel-deployment
+          path: .vercel/output/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  deployment:
+    name: Deploy to Vercel
+    needs: delivery
+    if: (github.event_name == 'workflow_dispatch' && inputs.target == 'preview') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@63.1.2
+
+      - name: Download Vercel deployment artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: web-vercel-deployment
+          path: .vercel/output/
+
+      - name: Deploy artifact to Vercel
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            vercel deploy --prebuilt --token="$VERCEL_TOKEN"
+          else
+            vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+          fi
