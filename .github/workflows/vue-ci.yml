@@ -1,5 +1,5 @@
 
-name: Vue Continuous Integration
+name: AutoService Web CI/CD
 
 on:
   push:
