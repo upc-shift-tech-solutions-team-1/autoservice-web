@@ -201,7 +201,7 @@ The project was developed using modern frontend technologies:
 
 Before running the project, make sure you have installed:
 
-* Node.js (v18 or higher)
+* Node.js 22.12 or later (22.x)
 * npm
 
 ---
